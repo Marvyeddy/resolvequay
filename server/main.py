@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from server.api.v1.router import api_router
 from server.core.config import config as cfg
 
 app = FastAPI(
@@ -17,6 +18,8 @@ app = FastAPI(
         ),
     },
 )
+
+app.include_router(api_router, prefix=f"{cfg.api_v1_prefix}")
 
 
 @app.get("/")
