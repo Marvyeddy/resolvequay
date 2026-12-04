@@ -8,6 +8,6 @@ router = APIRouter(prefix="/health", tags=["Health"])
 async def health_check():
     return {
         "status": "healthy",
-        "service": cfg.APP_NAME,
-        "version": cfg.APP_VERSION,
+        "service": cfg.app_name,
+        "version": cfg.app_version,
     }
