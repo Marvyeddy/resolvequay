@@ -1,21 +1,24 @@
 from fastapi import FastAPI
-
-version = "v1"
+from server.core.config import config as cfg
 
 app = FastAPI(
-    title="ResolveQuay",
+    title=cfg.app_name,
     description="AI-powered support and incident resolution platform",
-    version="1.0.0",
-    docs_url="/api/{version}/docs",
-    redoc_url="/api/{version}/redoc",
-    openapi_url="/api/{version}/openapi.json",
+    version=cfg.app_version,
+    docs_url=(None if cfg.is_production else f"{cfg.api_v1_prefix}/docs"),
+    redoc_url=(None if cfg.is_production else f"{cfg.api_v1_prefix}/redoc"),
+    openapi_url=(None if cfg.is_production else f"{cfg.api_v1_prefix}/openapi.json"),
     license_info={
         "name": "Apache 2.0",
-        "url": "https://www.apache.org/licenses/LICENSE-2.0.html",
+        "url": (
+            "https://www.apache.org/licenses/LICENSE-2.0.html"
+            if cfg.is_production
+            else None
+        ),
     },
 )
 
 
 @app.get("/")
 async def root():
-    return {"message": "ResolveQuay API is running"}
+    return {"message": f"{cfg.app_name} API is running"}
