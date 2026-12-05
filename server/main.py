@@ -1,6 +1,9 @@
 from fastapi import FastAPI
 from server.api.v1.router import api_router
 from server.core.config import config as cfg
+from server.core.logger import get_app_logger
+
+logger = get_app_logger(__name__)
 
 app = FastAPI(
     title=cfg.app_name,
@@ -18,6 +21,8 @@ app = FastAPI(
         ),
     },
 )
+
+logger.info("ResolveQuay application initialized")
 
 app.include_router(api_router, prefix=f"{cfg.api_v1_prefix}")
 
