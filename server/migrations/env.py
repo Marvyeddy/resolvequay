@@ -6,7 +6,8 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from server.core.config import config as cfg
-from sqlmodel import SQLModel
+from server.external.database import Base
+import server.models
 
 from alembic import context
 
@@ -19,7 +20,7 @@ config.set_main_option("sqlalchemy.url", database.replace("%", "%%"))
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = SQLModel.metadata
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:

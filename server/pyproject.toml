@@ -9,7 +9,6 @@ dependencies = [
     "fastapi[standard]>=0.165.1",
     "psycopg[binary,pool]>=3.3.9",
     "sqlalchemy[asyncio]>=2.1.10",
-    "sqlmodel>=0.0.50",
 ]
 
 

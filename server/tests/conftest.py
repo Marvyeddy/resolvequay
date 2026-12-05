@@ -6,7 +6,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from server.core.config import config as cfg
-from sqlmodel import SQLModel
+from server.external.database import Base
 from server.external.database import get_session
 from server.main import app
 
@@ -37,13 +37,13 @@ async def session(async_engine) -> AsyncSession:
 async def test_db(async_engine):
 
     async with async_engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
+        await conn.run_sync(Base.metadata.create_all)
 
     try:
         yield
     finally:
         async with async_engine.begin() as conn:
-            await conn.run_sync(SQLModel.metadata.drop_all)
+            await conn.run_sync(Base.metadata.drop_all)
 
 
 @pytest_asyncio.fixture()
