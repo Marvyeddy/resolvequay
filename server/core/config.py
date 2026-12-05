@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     debug: bool = Field(..., alias="DEBUG")
     api_v1_prefix: str = Field(..., alias="API_V1_PREFIX")
     frontend_url: str = Field(..., alias="FRONTEND_URL")
+    database_url: str = Field(..., alias="DATABASE_URL")
+    test_database_url: str = Field(..., alias="TEST_DATABASE_URL")
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore"

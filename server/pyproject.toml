@@ -5,13 +5,13 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi[standard]>=0.165.1",
+    "psycopg[binary,pool]>=3.3.9",
+    "sqlalchemy[asyncio]>=2.1.10",
     "sqlmodel>=0.0.50",
 ]
 
-[tool.ruff.lint]
-select=["I", "E", "F"]
-ignore=["I001", "E501", "F401"]
 
 [dependency-groups]
 dev = [
@@ -19,4 +19,13 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
+]
+
+[tool.ruff.lint]
+select=["I", "E", "F"]
+ignore=["I001", "E501", "F401"]
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore::DeprecationWarning:fastapi.*",
 ]

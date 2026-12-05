@@ -1,9 +1,14 @@
+import sys
+import asyncio
 from fastapi import FastAPI
 from server.api.v1.router import api_router
 from server.core.config import config as cfg
 from server.core.logger import get_app_logger
 
 logger = get_app_logger(__name__)
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 app = FastAPI(
     title=cfg.app_name,
