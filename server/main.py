@@ -1,14 +1,33 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 import sys
 import asyncio
 from fastapi import FastAPI
+from sqlalchemy import text
 from server.api.v1.router import api_router
 from server.core.config import config as cfg
 from server.core.logger import get_app_logger
+from server.external.database import async_engine
 
 logger = get_app_logger(__name__)
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    try:
+        async with async_engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
+        logger.info("Database is connected")
+
+        yield
+    finally:
+        await async_engine.dispose()
+        logger.info("Database connections closed")
+
 
 app = FastAPI(
     title=cfg.app_name,
@@ -25,6 +44,7 @@ app = FastAPI(
             else None
         ),
     },
+    lifespan=lifespan,
 )
 
 logger.info("ResolveQuay application initialized")
