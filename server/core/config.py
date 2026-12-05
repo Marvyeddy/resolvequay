@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
@@ -18,6 +18,17 @@ class Settings(BaseSettings):
     frontend_url: str = Field(..., alias="FRONTEND_URL")
     database_url: str = Field(..., alias="DATABASE_URL")
     test_database_url: str = Field(..., alias="TEST_DATABASE_URL")
+    jwt_algorithm: Literal["HS256"] = Field(default="HS256", alias="JWT_ALGORITHM")
+    secret_key: SecretStr = Field(..., alias="SECRET_KEY")
+    session_token_expire_minutes: int = Field(
+        default=30, gt=0, alias="SESSION_TOKEN_EXPIRY_MINUTES"
+    )
+    refresh_token_expiry_days: int = Field(
+        default=7, gt=0, alias="REFRESH_TOKEN_EXPIRY_DAYS"
+    )
+    email_token_expire_minutes: int = Field(
+        default=30, gt=0, alias="EMAIL_TOKEN_EXPIRE_MINUTES"
+    )
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore"
