@@ -8,6 +8,7 @@ from server.api.v1.router import api_router
 from server.core.config import config as cfg
 from server.core.logger import get_app_logger
 from server.external.database import async_engine
+from server.core.exceptions import AppException, app_exception_handler
 
 logger = get_app_logger(__name__)
 
@@ -47,7 +48,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-logger.info("ResolveQuay application initialized")
+app.add_exception_handler(AppException, app_exception_handler)
 
 app.include_router(api_router, prefix=f"{cfg.api_v1_prefix}")
 
