@@ -1,3 +1,5 @@
+from typing import Annotated
+from fastapi import Depends
 from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio.engine import create_async_engine
 from server.core.config import config as cfg
@@ -20,3 +22,6 @@ AsyncSessionLocal = sessionmaker(
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
         yield session
+
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
