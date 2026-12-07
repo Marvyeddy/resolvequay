@@ -1,5 +1,5 @@
 import jwt
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 from pwdlib import PasswordHash
@@ -24,7 +24,7 @@ def verify_password(password: str, hash: str) -> bool:
 
 def create_token(user_id: UUID, token_type: TokenType, expires_delta: timedelta) -> str:
 
-    now = datetime.now()
+    now = datetime.now(UTC)
 
     payload = {
         "sub": str(user_id),
@@ -84,6 +84,7 @@ def decode_token(
     payload = jwt.decode(
         token,
         cfg.secret_key.get_secret_value(),
+        leeway=5,
         algorithms=[cfg.jwt_algorithm],
         options={"require": ["sub", "type", "jti", "iat", "exp"]},
     )
