@@ -7,6 +7,8 @@ from server.core.config import config as cfg
 
 password_hash = PasswordHash.recommended()
 
+DUMMY_PASSWORD_HASH = password_hash.hash("ResolveQuay-dummy-password")
+
 TokenType = Literal["session", "refresh", "email_verification", "password_reset"]
 
 
