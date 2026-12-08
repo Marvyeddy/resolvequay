@@ -1,9 +1,16 @@
 from uuid import uuid4
+import uuid
 from fastapi import Response
+import jwt
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
+from redis.exceptions import ConnectionError as RedisConnectionError
 
-from server.controllers.auth_controller import signin_controller, signup_controller
+from server.controllers.auth_controller import (
+    logout_controller,
+    signin_controller,
+    signup_controller,
+)
 from server.core.exceptions import (
     AccountInactive,
     EmailAlreadyExists,
@@ -181,3 +188,187 @@ async def test_signin_controller_inactive_account(mock_verify_password, session)
             session=session,
             response=mock_response,
         )
+
+
+# ======== logout controller =============
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_token",
+    new_callable=AsyncMock,
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_logout_controller_pass(
+    mock_decode_token, mock_revoke_token, mock_clear_auth_cookie
+):
+    response = Response()
+
+    session_jti = str(uuid.uuid4())
+    refresh_jti = str(uuid.uuid4())
+
+    mock_decode_token.side_effect = [
+        {
+            "jti": session_jti,
+            "exp": 2000,
+        },
+        {
+            "jti": refresh_jti,
+            "exp": 3000,
+        },
+    ]
+
+    await logout_controller(
+        response=response,
+        session_token="dummy-session-token",
+        refresh_token="dummy-refresh-token",
+    )
+
+    assert mock_decode_token.call_args_list == [
+        call(
+            "dummy-session-token",
+            expected_type="session",
+        ),
+        call(
+            "dummy-refresh-token",
+            expected_type="refresh",
+        ),
+    ]
+
+    assert mock_revoke_token.await_args_list == [
+        call(jti=session_jti, exp=2000),
+        call(jti=refresh_jti, exp=3000),
+    ]
+
+    mock_clear_auth_cookie.assert_called_once_with(response)
+
+
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_token",
+    new_callable=AsyncMock,
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_logout_expired_session(
+    mock_decode_token,
+    mock_revoke_token,
+    mock_clear_auth_cookie,
+):
+    response = Response()
+    refresh_jti = str(uuid.uuid4())
+
+    mock_decode_token.side_effect = [
+        jwt.ExpiredSignatureError("Session expired"),
+        {
+            "jti": refresh_jti,
+            "exp": 3000,
+        },
+    ]
+
+    await logout_controller(
+        response=response,
+        session_token="expired-session-token",
+        refresh_token="valid-refresh-token",
+    )
+
+    mock_revoke_token.assert_awaited_once_with(
+        jti=refresh_jti,
+        exp=3000,
+    )
+
+    mock_clear_auth_cookie.assert_called_once_with(response)
+
+
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_token",
+    new_callable=AsyncMock,
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_logout_invalid_refresh(
+    mock_decode_token,
+    mock_revoke_token,
+    mock_clear_auth_cookie,
+):
+    response = Response()
+    session_jti = str(uuid.uuid4())
+
+    mock_decode_token.side_effect = [
+        {
+            "jti": session_jti,
+            "exp": 2000,
+        },
+        jwt.InvalidTokenError("Invalid refresh token"),
+    ]
+
+    await logout_controller(
+        response=response,
+        session_token="valid-session-token",
+        refresh_token="invalid-refresh-token",
+    )
+
+    mock_revoke_token.assert_awaited_once_with(
+        jti=session_jti,
+        exp=2000,
+    )
+
+    mock_clear_auth_cookie.assert_called_once_with(response)
+
+
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_token",
+    new_callable=AsyncMock,
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_logout_missing_tokens(
+    mock_decode_token,
+    mock_revoke_token,
+    mock_clear_auth_cookie,
+):
+    response = Response()
+
+    await logout_controller(
+        response=response,
+        session_token=None,
+        refresh_token=None,
+    )
+
+    mock_decode_token.assert_not_called()
+    mock_revoke_token.assert_not_called()
+
+    mock_clear_auth_cookie.assert_called_once_with(response)
+
+
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_token",
+    new_callable=AsyncMock,
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_logout_redis_failure(
+    mock_decode_token,
+    mock_revoke_token,
+    mock_clear_auth_cookie,
+):
+    response = Response()
+
+    mock_decode_token.return_value = {
+        "jti": str(uuid.uuid4()),
+        "exp": 2000,
+    }
+
+    mock_revoke_token.side_effect = RedisConnectionError("Redis unavailable")
+
+    with pytest.raises(RedisConnectionError):
+        await logout_controller(
+            response=response,
+            session_token="valid-session-token",
+            refresh_token="valid-refresh-token",
+        )
+
+    mock_revoke_token.assert_awaited_once()
+    mock_clear_auth_cookie.assert_not_called()

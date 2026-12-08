@@ -26,7 +26,7 @@ async def signin_router(
     return await signin_controller(data, session, response)
 
 
-@router.get("/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout_router(
     response: Response,
     session_token: Annotated[str | None, Cookie(alias="session-token")] = None,

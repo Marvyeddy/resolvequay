@@ -1,3 +1,6 @@
+from unittest.mock import AsyncMock, patch
+import uuid
+from fastapi import Response
 import pytest
 
 from server.schemas.auth import LoginRequest, SignupRequest
@@ -50,3 +53,55 @@ async def test_signin_route(client):
     assert "hashed_password" not in data
 
     assert "set-cookie" in result.headers
+
+
+# =========== logout route ===========
+
+
+@pytest.mark.asyncio
+async def test_logout_endpoint(
+    client,
+):
+    client.cookies.set(
+        "session-token",
+        "dummy-session-token",
+        domain="localhost.local",
+        path="/",
+    )
+
+    client.cookies.set(
+        "refresh-token",
+        "dummy-refresh-token",
+        domain="localhost.local",
+        path="/api/v1/auth",
+    )
+
+    response = await client.post("/api/v1/auth/logout")
+
+    assert response.status_code == 204
+    assert response.content == b""
+
+    assert client.cookies.get("session-token") is None
+    assert client.cookies.get("refresh-token") is None
+
+    cookies = response.headers.get_list("set-cookie")
+
+    assert any(
+        "session-token=" in cookie and "Max-Age=0" in cookie and "Path=/" in cookie
+        for cookie in cookies
+    )
+
+    assert any(
+        "refresh-token=" in cookie
+        and "Max-Age=0" in cookie
+        and "Path=/api/v1/auth" in cookie
+        for cookie in cookies
+    )
+
+
+@pytest.mark.asyncio
+async def test_logout_endpoint_without_tokens(client):
+    response = await client.post("/api/v1/auth/logout")
+
+    assert response.status_code == 204
+    assert response.content == b""
