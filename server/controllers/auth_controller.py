@@ -64,7 +64,7 @@ async def signin_controller(
 
     is_valid = await asyncio.to_thread(verify_password, data.password, hashed_password)
 
-    if not user and not is_valid:
+    if not user or not is_valid:
         raise InvalidCredentials()
 
     if not user.is_active:
