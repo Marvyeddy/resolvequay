@@ -30,6 +30,7 @@ class Settings(BaseSettings):
         default=30, gt=0, alias="EMAIL_TOKEN_EXPIRE_MINUTES"
     )
     cookie_secure: bool = Field(default=True, alias="COOKIE_SECURE")
+    redis_url: str = Field(..., alias="REDIS_URL")
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore"

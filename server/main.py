@@ -9,6 +9,7 @@ from server.core.config import config as cfg
 from server.core.logger import get_app_logger
 from server.external.database import async_engine
 from server.core.exceptions import AppException, app_exception_handler
+from server.external.redis import redis_client
 
 logger = get_app_logger(__name__)
 
@@ -22,12 +23,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         async with async_engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
 
-        logger.info("Database is connected")
+        logger.info("PSQL connection established")
+        await redis_client.ping()
+        logger.info("Redis connection established")
 
         yield
     finally:
         await async_engine.dispose()
-        logger.info("Database connections closed")
+        await redis_client.aclose()
+        logger.info("Application connections closed")
 
 
 app = FastAPI(
