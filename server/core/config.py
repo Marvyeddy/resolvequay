@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     )
     cookie_secure: bool = Field(default=True, alias="COOKIE_SECURE")
     redis_url: str = Field(..., alias="REDIS_URL")
+    absolute_session_expire_days: int = Field(
+        default=30,
+        ge=1,
+        alias="ABSOLUTE_SESSION_EXPIRE_DAYS",
+    )
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore"

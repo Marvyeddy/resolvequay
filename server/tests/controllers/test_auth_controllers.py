@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 import uuid
 from fastapi import Response
@@ -8,6 +9,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from server.controllers.auth_controller import (
     logout_controller,
+    refresh_controller,
     signin_controller,
     signup_controller,
 )
@@ -15,6 +17,7 @@ from server.core.exceptions import (
     AccountInactive,
     EmailAlreadyExists,
     InvalidCredentials,
+    InvalidToken,
 )
 from server.core.security import DUMMY_PASSWORD_HASH
 from server.models.user import User
@@ -194,26 +197,38 @@ async def test_signin_controller_inactive_account(mock_verify_password, session)
 @pytest.mark.asyncio
 @patch("server.controllers.auth_controller.clear_auth_cookie")
 @patch(
+    "server.controllers.auth_controller.token_service.revoke_session",
+    new_callable=AsyncMock,
+)
+@patch(
     "server.controllers.auth_controller.token_service.revoke_token",
     new_callable=AsyncMock,
 )
 @patch("server.controllers.auth_controller.decode_token")
 async def test_logout_controller_pass(
-    mock_decode_token, mock_revoke_token, mock_clear_auth_cookie
+    mock_decode_token,
+    mock_revoke_token,
+    mock_revoke_session,
+    mock_clear_auth_cookie,
 ):
     response = Response()
 
     session_jti = str(uuid.uuid4())
     refresh_jti = str(uuid.uuid4())
+    shared_sid = str(uuid.uuid4())
 
     mock_decode_token.side_effect = [
         {
             "jti": session_jti,
             "exp": 2000,
+            "sid": shared_sid,
+            "session_exp": 5000,
         },
         {
             "jti": refresh_jti,
             "exp": 3000,
+            "sid": shared_sid,
+            "session_exp": 5000,
         },
     ]
 
@@ -239,11 +254,73 @@ async def test_logout_controller_pass(
         call(jti=refresh_jti, exp=3000),
     ]
 
+    # Ensures revoke_session is only called once when both tokens share the same sid
+    mock_revoke_session.assert_awaited_once_with(
+        sid=shared_sid,
+        session_exp=5000,
+    )
+
     mock_clear_auth_cookie.assert_called_once_with(response)
 
 
 @pytest.mark.asyncio
 @patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_session",
+    new_callable=AsyncMock,
+)
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_token",
+    new_callable=AsyncMock,
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_logout_different_sids_revokes_both_sessions(
+    mock_decode_token,
+    mock_revoke_token,
+    mock_revoke_session,
+    mock_clear_auth_cookie,
+):
+    response = Response()
+
+    session_jti = str(uuid.uuid4())
+    refresh_jti = str(uuid.uuid4())
+    sid_1 = str(uuid.uuid4())
+    sid_2 = str(uuid.uuid4())
+
+    mock_decode_token.side_effect = [
+        {
+            "jti": session_jti,
+            "exp": 2000,
+            "sid": sid_1,
+            "session_exp": 4000,
+        },
+        {
+            "jti": refresh_jti,
+            "exp": 3000,
+            "sid": sid_2,
+            "session_exp": 5000,
+        },
+    ]
+
+    await logout_controller(
+        response=response,
+        session_token="dummy-session-token",
+        refresh_token="dummy-refresh-token",
+    )
+
+    assert mock_revoke_session.await_args_list == [
+        call(sid=sid_1, session_exp=4000),
+        call(sid=sid_2, session_exp=5000),
+    ]
+    mock_clear_auth_cookie.assert_called_once_with(response)
+
+
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_session",
+    new_callable=AsyncMock,
+)
 @patch(
     "server.controllers.auth_controller.token_service.revoke_token",
     new_callable=AsyncMock,
@@ -252,16 +329,20 @@ async def test_logout_controller_pass(
 async def test_logout_expired_session(
     mock_decode_token,
     mock_revoke_token,
+    mock_revoke_session,
     mock_clear_auth_cookie,
 ):
     response = Response()
     refresh_jti = str(uuid.uuid4())
+    sid = str(uuid.uuid4())
 
     mock_decode_token.side_effect = [
         jwt.ExpiredSignatureError("Session expired"),
         {
             "jti": refresh_jti,
             "exp": 3000,
+            "sid": sid,
+            "session_exp": 5000,
         },
     ]
 
@@ -275,12 +356,19 @@ async def test_logout_expired_session(
         jti=refresh_jti,
         exp=3000,
     )
-
+    mock_revoke_session.assert_awaited_once_with(
+        sid=sid,
+        session_exp=5000,
+    )
     mock_clear_auth_cookie.assert_called_once_with(response)
 
 
 @pytest.mark.asyncio
 @patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_session",
+    new_callable=AsyncMock,
+)
 @patch(
     "server.controllers.auth_controller.token_service.revoke_token",
     new_callable=AsyncMock,
@@ -289,15 +377,19 @@ async def test_logout_expired_session(
 async def test_logout_invalid_refresh(
     mock_decode_token,
     mock_revoke_token,
+    mock_revoke_session,
     mock_clear_auth_cookie,
 ):
     response = Response()
     session_jti = str(uuid.uuid4())
+    sid = str(uuid.uuid4())
 
     mock_decode_token.side_effect = [
         {
             "jti": session_jti,
             "exp": 2000,
+            "sid": sid,
+            "session_exp": 4000,
         },
         jwt.InvalidTokenError("Invalid refresh token"),
     ]
@@ -312,12 +404,19 @@ async def test_logout_invalid_refresh(
         jti=session_jti,
         exp=2000,
     )
-
+    mock_revoke_session.assert_awaited_once_with(
+        sid=sid,
+        session_exp=4000,
+    )
     mock_clear_auth_cookie.assert_called_once_with(response)
 
 
 @pytest.mark.asyncio
 @patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_session",
+    new_callable=AsyncMock,
+)
 @patch(
     "server.controllers.auth_controller.token_service.revoke_token",
     new_callable=AsyncMock,
@@ -326,6 +425,7 @@ async def test_logout_invalid_refresh(
 async def test_logout_missing_tokens(
     mock_decode_token,
     mock_revoke_token,
+    mock_revoke_session,
     mock_clear_auth_cookie,
 ):
     response = Response()
@@ -338,12 +438,16 @@ async def test_logout_missing_tokens(
 
     mock_decode_token.assert_not_called()
     mock_revoke_token.assert_not_called()
-
+    mock_revoke_session.assert_not_called()
     mock_clear_auth_cookie.assert_called_once_with(response)
 
 
 @pytest.mark.asyncio
 @patch("server.controllers.auth_controller.clear_auth_cookie")
+@patch(
+    "server.controllers.auth_controller.token_service.revoke_session",
+    new_callable=AsyncMock,
+)
 @patch(
     "server.controllers.auth_controller.token_service.revoke_token",
     new_callable=AsyncMock,
@@ -352,6 +456,7 @@ async def test_logout_missing_tokens(
 async def test_logout_redis_failure(
     mock_decode_token,
     mock_revoke_token,
+    mock_revoke_session,
     mock_clear_auth_cookie,
 ):
     response = Response()
@@ -359,6 +464,8 @@ async def test_logout_redis_failure(
     mock_decode_token.return_value = {
         "jti": str(uuid.uuid4()),
         "exp": 2000,
+        "sid": str(uuid.uuid4()),
+        "session_exp": 4000,
     }
 
     mock_revoke_token.side_effect = RedisConnectionError("Redis unavailable")
@@ -371,4 +478,130 @@ async def test_logout_redis_failure(
         )
 
     mock_revoke_token.assert_awaited_once()
+    mock_revoke_session.assert_not_called()
     mock_clear_auth_cookie.assert_not_called()
+
+
+# ========== refresh controller ===========
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.set_auth_cookies")
+@patch("server.controllers.auth_controller.create_auth_tokens")
+@patch(
+    "server.controllers.auth_controller.token_service.consume_refresh_token",
+    new_callable=AsyncMock,
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_refresh_pass(
+    mock_decode_token,
+    mock_consume_refresh_token,
+    mock_create_auth_tokens,
+    mock_set_auth_cookies,
+    session,
+):
+    user_id = uuid.uuid4()
+    jti = str(uuid.uuid4())
+    sid = uuid.uuid4()
+
+    now = datetime.now(UTC)
+
+    session_exp = int((now + timedelta(days=30)).timestamp())
+
+    exp = int((now + timedelta(days=7)).timestamp())
+
+    existing_user = User(
+        id=user_id,
+        email="testuser@email.com",
+        full_name="testuser",
+        hashed_password="hashed-password",
+        is_active=True,
+    )
+
+    session.add(existing_user)
+    await session.commit()
+
+    mock_decode_token.return_value = {
+        "sub": str(user_id),
+        "jti": jti,
+        "sid": str(sid),
+        "session_exp": session_exp,
+        "exp": exp,
+    }
+
+    mock_consume_refresh_token.return_value = True
+
+    mock_create_auth_tokens.return_value = (
+        "new-session-token",
+        "new-refresh-token",
+    )
+
+    response = Response()
+
+    result = await refresh_controller(
+        response=response,
+        session=session,
+        refresh_token="old-refresh-token",
+    )
+
+    assert result.id == user_id
+    assert result.email == "testuser@email.com"
+
+    mock_decode_token.assert_called_once_with(
+        "old-refresh-token",
+        expected_type="refresh",
+    )
+
+    mock_consume_refresh_token.assert_awaited_once_with(
+        jti=jti,
+        exp=exp,
+    )
+
+    mock_create_auth_tokens.assert_called_once_with(
+        user_id=user_id,
+        sid=sid,
+        session_exp=session_exp,
+    )
+
+    mock_set_auth_cookies.assert_called_once_with(
+        response, "new-session-token", "new-refresh-token", session_exp
+    )
+
+
+@pytest.mark.asyncio
+@patch("server.controllers.auth_controller.decode_token")
+async def test_refresh_missing_token(
+    mock_decode_token,
+    session,
+):
+    with pytest.raises(InvalidToken):
+        await refresh_controller(
+            response=Response(),
+            session=session,
+            refresh_token=None,
+        )
+
+    mock_decode_token.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        jwt.ExpiredSignatureError,
+        jwt.InvalidSignatureError,
+        jwt.InvalidTokenError,
+    ],
+)
+@patch("server.controllers.auth_controller.decode_token")
+async def test_refresh_invalid_token(
+    mock_decode_token,
+    error,
+    session,
+):
+    mock_decode_token.side_effect = error("Invalid token")
+
+    with pytest.raises(InvalidToken):
+        await refresh_controller(
+            response=Response(),
+            session=session,
+            refresh_token="invalid-refresh-token",
+        )

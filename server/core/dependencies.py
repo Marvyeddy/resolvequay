@@ -51,6 +51,9 @@ async def get_current_user(
         logger.warning("Revoked session token rejected")
         raise InvalidToken()
 
+    if await token_service.is_session_revoked(payload["sid"]):
+        raise InvalidToken()
+
     user = await user_service.get_user_by_id(
         user_id=user_id,
         session=session,

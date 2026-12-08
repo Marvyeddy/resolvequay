@@ -19,21 +19,25 @@ user_service = UserService()
     "server.core.dependencies.token_service.is_token_revoked",
     new_callable=AsyncMock,
 )
+@patch(
+    "server.core.dependencies.token_service.is_session_revoked",
+    new_callable=AsyncMock,
+)
 @patch("server.core.dependencies.decode_token")
 async def test_get_current_user_pass(
     mock_decode_token,
+    mock_is_session_revoked,
     mock_is_token_revoked,
     session,
 ):
     user_id = uuid.uuid4()
     jti = str(uuid.uuid4())
+    sid = str(uuid.uuid4())
 
-    mock_decode_token.return_value = {
-        "sub": str(user_id),
-        "jti": jti,
-    }
+    mock_decode_token.return_value = {"sub": str(user_id), "jti": jti, "sid": sid}
 
     mock_is_token_revoked.return_value = False
+    mock_is_session_revoked.return_value = False
 
     existing_user = User(
         id=user_id,
@@ -60,6 +64,7 @@ async def test_get_current_user_pass(
     )
 
     mock_is_token_revoked.assert_awaited_once_with(jti)
+    mock_is_session_revoked.assert_awaited_once_with(sid)
 
 
 @pytest.mark.asyncio
@@ -85,18 +90,25 @@ async def test_get_current_user_invalid_token(mock_decode_token, session):
     "server.core.dependencies.token_service.is_token_revoked",
     new_callable=AsyncMock,
 )
+@patch(
+    "server.core.dependencies.token_service.is_session_revoked",
+    new_callable=AsyncMock,
+)
 @patch("server.core.dependencies.decode_token")
 async def test_get_current_user_not_found(
     mock_decode_token,
+    mock_is_session_revoked,
     mock_is_token_revoked,
     session,
 ):
     mock_decode_token.return_value = {
         "sub": str(uuid.uuid4()),
         "jti": str(uuid.uuid4()),
+        "sid": str(uuid.uuid4()),
     }
 
     mock_is_token_revoked.return_value = False
+    mock_is_session_revoked.return_value = False
 
     with pytest.raises(InvalidToken):
         await get_current_user(
@@ -110,9 +122,14 @@ async def test_get_current_user_not_found(
     "server.core.dependencies.token_service.is_token_revoked",
     new_callable=AsyncMock,
 )
+@patch(
+    "server.core.dependencies.token_service.is_session_revoked",
+    new_callable=AsyncMock,
+)
 @patch("server.core.dependencies.decode_token")
 async def test_get_current_user_inactive(
     mock_decode_token,
+    mock_is_session_revoked,
     mock_is_token_revoked,
     session,
 ):
@@ -121,9 +138,11 @@ async def test_get_current_user_inactive(
     mock_decode_token.return_value = {
         "sub": str(user_id),
         "jti": str(uuid.uuid4()),
+        "sid": str(uuid.uuid4()),
     }
 
     mock_is_token_revoked.return_value = False
+    mock_is_session_revoked.return_value = False
 
     inactive_user = User(
         id=user_id,
@@ -149,6 +168,54 @@ async def test_get_current_user_inactive(
     new_callable=AsyncMock,
 )
 @patch(
+    "server.core.dependencies.token_service.is_session_revoked",
+    new_callable=AsyncMock,
+)
+@patch(
+    "server.core.dependencies.token_service.is_token_revoked",
+    new_callable=AsyncMock,
+)
+@patch("server.core.dependencies.decode_token")
+async def test_get_current_user_revoked_session(
+    mock_decode_token,
+    mock_is_token_revoked,
+    mock_is_session_revoked,
+    mock_get_user_by_id,
+    session,
+):
+    sid = str(uuid.uuid4())
+    jti = str(uuid.uuid4())
+
+    mock_decode_token.return_value = {
+        "sub": str(uuid.uuid4()),
+        "jti": jti,
+        "sid": sid,
+    }
+
+    mock_is_token_revoked.return_value = False
+    mock_is_session_revoked.return_value = True
+
+    with pytest.raises(InvalidToken):
+        await get_current_user(
+            session=session,
+            session_token="revoked-token",
+        )
+
+    mock_is_token_revoked.assert_awaited_once_with(jti)
+    mock_is_session_revoked.assert_awaited_once_with(sid)
+    mock_get_user_by_id.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch(
+    "server.core.dependencies.user_service.get_user_by_id",
+    new_callable=AsyncMock,
+)
+@patch(
+    "server.core.dependencies.token_service.is_session_revoked",
+    new_callable=AsyncMock,
+)
+@patch(
     "server.core.dependencies.token_service.is_token_revoked",
     new_callable=AsyncMock,
 )
@@ -156,6 +223,7 @@ async def test_get_current_user_inactive(
 async def test_get_current_user_revoked_token(
     mock_decode_token,
     mock_is_token_revoked,
+    mock_is_session_revoked,
     mock_get_user_by_id,
     session,
 ):
@@ -164,8 +232,10 @@ async def test_get_current_user_revoked_token(
     mock_decode_token.return_value = {
         "sub": str(uuid.uuid4()),
         "jti": jti,
+        "sid": str(uuid.uuid4()),
     }
 
+    mock_is_session_revoked.return_value = False
     mock_is_token_revoked.return_value = True
 
     with pytest.raises(InvalidToken):
@@ -175,7 +245,7 @@ async def test_get_current_user_revoked_token(
         )
 
     mock_is_token_revoked.assert_awaited_once_with(jti)
-
+    mock_is_session_revoked.assert_not_awaited()
     mock_get_user_by_id.assert_not_called()
 
 

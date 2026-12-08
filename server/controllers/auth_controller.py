@@ -1,4 +1,8 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
+from time import time
+from uuid import UUID, uuid4
+from server.core.config import config as cfg
 import jwt
 from fastapi import Response
 from sqlalchemy.exc import IntegrityError
@@ -8,12 +12,12 @@ from server.core.exceptions import (
     AccountInactive,
     EmailAlreadyExists,
     InvalidCredentials,
+    InvalidToken,
 )
 from server.core.logger import get_app_logger
 from server.core.security import (
     DUMMY_PASSWORD_HASH,
-    create_refresh_token,
-    create_session_token,
+    create_auth_tokens,
     decode_token,
     hash_password,
     verify_password,
@@ -60,13 +64,19 @@ async def signup_controller(data: SignupRequest, session: AsyncSession) -> UserR
 
 
 async def signin_controller(
-    data: LoginRequest, session: AsyncSession, response: Response
+    data: LoginRequest,
+    session: AsyncSession,
+    response: Response,
 ) -> UserResponse:
     user = await user_service.get_user_by_email(data.email, session)
 
     hashed_password = user.hashed_password if user else DUMMY_PASSWORD_HASH
 
-    is_valid = await asyncio.to_thread(verify_password, data.password, hashed_password)
+    is_valid = await asyncio.to_thread(
+        verify_password,
+        data.password,
+        hashed_password,
+    )
 
     if not user or not is_valid:
         raise InvalidCredentials()
@@ -74,10 +84,21 @@ async def signin_controller(
     if not user.is_active:
         raise AccountInactive()
 
-    session_token = create_session_token(user.id)
-    refresh_token = create_refresh_token(user.id)
+    sid = uuid4()
 
-    set_auth_cookies(response, session_token, refresh_token)
+    session_exp = int(
+        (
+            datetime.now(UTC) + timedelta(days=cfg.absolute_session_expire_days)
+        ).timestamp()
+    )
+
+    session_token, refresh_token = create_auth_tokens(
+        user_id=user.id,
+        sid=sid,
+        session_exp=session_exp,
+    )
+
+    set_auth_cookies(response, session_token, refresh_token, session_exp)
 
     logger.info("User logged in successfully | user_id=%s", user.id)
 
@@ -89,39 +110,123 @@ async def logout_controller(
     session_token: str | None,
     refresh_token: str | None,
 ) -> None:
+    revoked_sessions: set[str] = set()
 
-    if session_token:
+    tokens = (
+        (session_token, "session"),
+        (refresh_token, "refresh"),
+    )
+
+    for token, token_type in tokens:
+        if not token:
+            continue
+
         try:
             payload = decode_token(
-                session_token,
-                expected_type="session",
+                token,
+                expected_type=token_type,
             )
-
         except jwt.InvalidTokenError:
-            logger.debug("Invalid session token during logout")
-
-        else:
-            await token_service.revoke_token(
-                jti=payload["jti"],
-                exp=payload["exp"],
+            logger.debug(
+                "Invalid token encountered during logout | type=%s",
+                token_type,
             )
+            continue
 
-    if refresh_token:
-        try:
-            payload = decode_token(
-                refresh_token,
-                expected_type="refresh",
+        await token_service.revoke_token(
+            jti=payload["jti"],
+            exp=payload["exp"],
+        )
+
+        sid = payload["sid"]
+
+        if sid not in revoked_sessions:
+            await token_service.revoke_session(
+                sid=sid,
+                session_exp=payload["session_exp"],
             )
-
-        except jwt.InvalidTokenError:
-            logger.debug("Invalid refresh token during logout")
-
-        else:
-            await token_service.revoke_token(
-                jti=payload["jti"],
-                exp=payload["exp"],
-            )
+            revoked_sessions.add(sid)
 
     clear_auth_cookie(response)
 
     logger.info("Logout completed")
+
+
+# =========== refresh controller ===========
+async def refresh_controller(
+    response: Response,
+    session: AsyncSession,
+    refresh_token: str | None,
+) -> UserResponse:
+    if not refresh_token:
+        logger.debug("Refresh token cookie is missing")
+        raise InvalidToken()
+
+    try:
+        payload = decode_token(
+            refresh_token,
+            expected_type="refresh",
+        )
+
+        user_id = UUID(payload["sub"])
+        sid = UUID(payload["sid"])
+        session_exp = payload["session_exp"]
+    except (
+        jwt.InvalidTokenError,
+        KeyError,
+        ValueError,
+        TypeError,
+    ) as exc:
+        logger.debug(
+            "Refresh token validation failed | reason=%s",
+            type(exc).__name__,
+        )
+        raise InvalidToken() from exc
+
+    if await token_service.is_session_revoked(str(sid)):
+        logger.debug("Refresh rejected because session is revoked | sid=%s", sid)
+        raise InvalidToken()
+
+    user = await user_service.get_user_by_id(
+        user_id=user_id,
+        session=session,
+    )
+
+    if user is None:
+        raise InvalidToken()
+
+    if not user.is_active:
+        raise AccountInactive()
+
+    consumed = await token_service.consume_refresh_token(
+        jti=payload["jti"],
+        exp=payload["exp"],
+    )
+
+    if not consumed:
+        logger.warning(
+            "Refresh token consumption rejected | user_id=%s",
+            user_id,
+        )
+
+        await token_service.revoke_session(
+            sid=str(sid),
+            session_exp=payload["session_exp"],
+        )
+
+        raise InvalidToken()
+
+    session_token, new_refresh_token = create_auth_tokens(
+        user_id=user.id,
+        sid=sid,
+        session_exp=session_exp,
+    )
+
+    set_auth_cookies(response, session_token, new_refresh_token, session_exp)
+
+    logger.info(
+        "Authentication tokens refreshed | user_id=%s",
+        user.id,
+    )
+
+    return UserResponse.model_validate(user)

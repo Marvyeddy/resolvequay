@@ -1,8 +1,11 @@
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 import uuid
 from fastapi import Response
 import pytest
 
+from server.core.security import create_refresh_token, decode_token
+from server.models.user import User
 from server.schemas.auth import LoginRequest, SignupRequest
 
 
@@ -105,3 +108,64 @@ async def test_logout_endpoint_without_tokens(client):
 
     assert response.status_code == 204
     assert response.content == b""
+
+
+# ======= refresh route ==========
+@pytest.mark.asyncio
+@patch(
+    "server.controllers.auth_controller.token_service.is_session_revoked",
+    new_callable=AsyncMock,
+)
+@patch(
+    "server.controllers.auth_controller.token_service.consume_refresh_token",
+    new_callable=AsyncMock,
+)
+async def test_refresh_endpoint(
+    mock_consume_refresh_token,
+    mock_is_session_revoked,
+    client,
+    session,
+):
+    user = User(
+        full_name="Test User",
+        email="testuser@email.com",
+        hashed_password="hashed-password",
+    )
+
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    sid = uuid.uuid4()
+    session_exp = int((datetime.now(UTC) + timedelta(days=30)).timestamp())
+
+    refresh_token = create_refresh_token(
+        user_id=user.id,
+        sid=sid,
+        session_exp=session_exp,
+    )
+
+    mock_consume_refresh_token.return_value = True
+    mock_is_session_revoked.return_value = False
+
+    client.cookies.set(
+        "refresh-token",
+        refresh_token,
+        domain="localhost.local",
+        path="/api/v1/auth",
+    )
+
+    response = await client.post("/api/v1/auth/refresh")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == str(user.id)
+
+    new_session_token = client.cookies.get("session-token")
+    new_refresh_token = client.cookies.get("refresh-token")
+
+    assert new_session_token
+    assert new_refresh_token
+    assert new_refresh_token != refresh_token
+
+    mock_is_session_revoked.assert_awaited_once_with(str(sid))
+    mock_consume_refresh_token.assert_awaited_once()
