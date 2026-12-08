@@ -12,11 +12,13 @@ from server.core.exceptions import (
 from server.core.logger import get_app_logger
 from server.core.security import decode_token
 from server.external.database import SessionDep
+from server.services.token_service import TokenService
 from server.services.user_service import UserService
 from server.models.user import User
 
 logger = get_app_logger(__name__)
 user_service = UserService()
+token_service = TokenService()
 
 
 async def get_current_user(
@@ -44,6 +46,10 @@ async def get_current_user(
             type(exc).__name__,
         )
         raise InvalidToken() from exc
+
+    if await token_service.is_token_revoked(payload["jti"]):
+        logger.warning("Revoked session token rejected")
+        raise InvalidToken()
 
     user = await user_service.get_user_by_id(
         user_id=user_id,

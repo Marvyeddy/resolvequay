@@ -4,7 +4,7 @@ import pytest
 from httpx2 import ASGITransport, AsyncClient
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from server.core.config import config as cfg
 from server.external.database import Base
 from server.external.database import get_session
@@ -22,18 +22,6 @@ async def async_engine() -> AsyncEngine:
 
 
 @pytest_asyncio.fixture()
-async def session(async_engine) -> AsyncSession:
-
-    Session = sessionmaker(
-        bind=async_engine, class_=AsyncSession, expire_on_commit=False, autoflush=False
-    )
-
-    async with Session() as session:
-        yield session
-        await session.rollback()
-
-
-@pytest_asyncio.fixture(autouse=True)
 async def test_db(async_engine):
 
     async with async_engine.begin() as conn:
@@ -47,16 +35,33 @@ async def test_db(async_engine):
 
 
 @pytest_asyncio.fixture()
+async def session(async_engine, test_db) -> AsyncSession:
+
+    Session = async_sessionmaker(
+        bind=async_engine, class_=AsyncSession, expire_on_commit=False, autoflush=False
+    )
+
+    async with Session() as session:
+        yield session
+        await session.rollback()
+
+
+@pytest_asyncio.fixture()
 async def client(session) -> AsyncClient:
 
-    async def overide_session():
+    async def override_session():
         return session
 
-    app.dependency_overrides[get_session] = overide_session
+    app.dependency_overrides[get_session] = override_session
 
-    transport = ASGITransport(app=app)
+    try:
+        transport = ASGITransport(app=app)
 
-    async with AsyncClient(transport=transport, base_url="http://localhost") as ac:
-        yield ac
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://localhost",
+        ) as ac:
+            yield ac
 
-    app.dependency_overrides.clear()
+    finally:
+        app.dependency_overrides.pop(get_session, None)
