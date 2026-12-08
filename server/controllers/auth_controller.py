@@ -1,8 +1,9 @@
 import asyncio
+import jwt
 from fastapi import Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from server.core.cookies import set_auth_cookies
+from server.core.cookies import clear_auth_cookie, set_auth_cookies
 from server.core.exceptions import (
     AccountInactive,
     EmailAlreadyExists,
@@ -13,14 +14,17 @@ from server.core.security import (
     DUMMY_PASSWORD_HASH,
     create_refresh_token,
     create_session_token,
+    decode_token,
     hash_password,
     verify_password,
 )
 from server.schemas.auth import LoginRequest, SignupRequest, UserResponse
+from server.services.token_service import TokenService
 from server.services.user_service import UserService
 
 logger = get_app_logger(__name__)
 user_service = UserService()
+token_service = TokenService()
 
 
 async def signup_controller(data: SignupRequest, session: AsyncSession) -> UserResponse:
@@ -78,3 +82,46 @@ async def signin_controller(
     logger.info("User logged in successfully | user_id=%s", user.id)
 
     return UserResponse.model_validate(user)
+
+
+async def logout_controller(
+    response: Response,
+    session_token: str | None,
+    refresh_token: str | None,
+) -> None:
+
+    if session_token:
+        try:
+            payload = decode_token(
+                session_token,
+                expected_type="session",
+            )
+
+        except jwt.InvalidTokenError:
+            logger.debug("Invalid session token during logout")
+
+        else:
+            await token_service.revoke_token(
+                jti=payload["jti"],
+                exp=payload["exp"],
+            )
+
+    if refresh_token:
+        try:
+            payload = decode_token(
+                refresh_token,
+                expected_type="refresh",
+            )
+
+        except jwt.InvalidTokenError:
+            logger.debug("Invalid refresh token during logout")
+
+        else:
+            await token_service.revoke_token(
+                jti=payload["jti"],
+                exp=payload["exp"],
+            )
+
+    clear_auth_cookie(response)
+
+    logger.info("Logout completed")
