@@ -2,8 +2,8 @@ import uuid
 import jwt
 import pytest
 
-from server.core.dependencies import get_current_user
-from server.core.exceptions import AccountInactive, InvalidToken
+from server.core.dependencies import get_current_user, get_verified_user
+from server.core.exceptions import AccountInactive, EmailNotVerified, InvalidToken
 from server.models.user import User
 from server.schemas.auth import LoginRequest
 from unittest.mock import patch
@@ -90,3 +90,44 @@ async def test_get_current_user_inactive(mock_decode_token, session):
 
     with pytest.raises(AccountInactive):
         await get_current_user(session=session, session_token="valid-token")
+
+
+# ======== get verified user ===============
+@pytest.mark.asyncio
+async def test_get_verified_user_pass(session):
+    user_id = uuid.uuid4()
+    existing_user = User(
+        id=user_id,
+        email="testuser@email.com",
+        full_name="testuser",
+        hashed_password="hashed-password",
+        is_active=True,
+        is_verified=True,
+    )
+
+    session.add(existing_user)
+    await session.commit()
+
+    verified_user = await get_verified_user(existing_user)
+
+    assert verified_user.email == "testuser@email.com"
+    assert verified_user.is_verified
+
+
+@pytest.mark.asyncio
+async def test_get_verified_user_fail(session):
+    user_id = uuid.uuid4()
+    existing_user = User(
+        id=user_id,
+        email="testuser@email.com",
+        full_name="testuser",
+        hashed_password="hashed-password",
+        is_active=True,
+        is_verified=False,
+    )
+
+    session.add(existing_user)
+    await session.commit()
+
+    with pytest.raises(EmailNotVerified):
+        await get_verified_user(existing_user)
