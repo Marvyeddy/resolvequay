@@ -117,11 +117,11 @@ async def test_logout_endpoint_without_tokens(client):
     new_callable=AsyncMock,
 )
 @patch(
-    "server.controllers.auth_controller.token_service.consume_refresh_token",
+    "server.controllers.auth_controller.token_service.consume_one_time_token",
     new_callable=AsyncMock,
 )
 async def test_refresh_endpoint(
-    mock_consume_refresh_token,
+    mock_consume_one_time_token,
     mock_is_session_revoked,
     client,
     session,
@@ -145,7 +145,7 @@ async def test_refresh_endpoint(
         session_exp=session_exp,
     )
 
-    mock_consume_refresh_token.return_value = True
+    mock_consume_one_time_token.return_value = True
     mock_is_session_revoked.return_value = False
 
     client.cookies.set(
@@ -168,4 +168,4 @@ async def test_refresh_endpoint(
     assert new_refresh_token != refresh_token
 
     mock_is_session_revoked.assert_awaited_once_with(str(sid))
-    mock_consume_refresh_token.assert_awaited_once()
+    mock_consume_one_time_token.assert_awaited_once()

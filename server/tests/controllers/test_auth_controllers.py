@@ -30,8 +30,11 @@ user_id = uuid4()
 
 # ======= signup controller =========
 @pytest.mark.asyncio
+@patch("server.controllers.auth_controller.send_verification_email")
 @patch("server.controllers.auth_controller.hash_password")
-async def test_signup_controller_pass(mock_hash_password, session):
+async def test_signup_controller_pass(
+    mock_hash_password, mock_send_verification_email, session
+):
     mock_hash_password.return_value = "mocked_hashed_password"
 
     # 2. Pass a SignupRequest object into the controller
@@ -48,10 +51,12 @@ async def test_signup_controller_pass(mock_hash_password, session):
     assert response.email == "testuser@email.com"
     assert response.full_name == "testuser"
     mock_hash_password.assert_called_once_with("random-password")
+    mock_send_verification_email.delay.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_signup_controller_fail(session):
+@patch("server.controllers.auth_controller.send_verification_email")
+async def test_signup_controller_fail(mock_send_verification_email, session):
     existing_user = User(
         id=user_id,
         email="testuser@email.com",
@@ -71,6 +76,8 @@ async def test_signup_controller_fail(session):
 
     with pytest.raises(EmailAlreadyExists):
         await signup_controller(data=signup_data, session=session)
+
+    mock_send_verification_email.delay.assert_not_called()
 
 
 # ====== signin controller ========
@@ -487,13 +494,13 @@ async def test_logout_redis_failure(
 @patch("server.controllers.auth_controller.set_auth_cookies")
 @patch("server.controllers.auth_controller.create_auth_tokens")
 @patch(
-    "server.controllers.auth_controller.token_service.consume_refresh_token",
+    "server.controllers.auth_controller.token_service.consume_one_time_token",
     new_callable=AsyncMock,
 )
 @patch("server.controllers.auth_controller.decode_token")
 async def test_refresh_pass(
     mock_decode_token,
-    mock_consume_refresh_token,
+    mock_consume_one_time_token,
     mock_create_auth_tokens,
     mock_set_auth_cookies,
     session,
@@ -527,7 +534,7 @@ async def test_refresh_pass(
         "exp": exp,
     }
 
-    mock_consume_refresh_token.return_value = True
+    mock_consume_one_time_token.return_value = True
 
     mock_create_auth_tokens.return_value = (
         "new-session-token",
@@ -550,7 +557,7 @@ async def test_refresh_pass(
         expected_type="refresh",
     )
 
-    mock_consume_refresh_token.assert_awaited_once_with(
+    mock_consume_one_time_token.assert_awaited_once_with(
         jti=jti,
         exp=exp,
     )

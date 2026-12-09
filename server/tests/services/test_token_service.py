@@ -111,7 +111,7 @@ async def test_consume_refresh_token_pass(
     mock_time.return_value = 1000
     mock_set.return_value = True
 
-    result = await token_service.consume_refresh_token(
+    result = await token_service.consume_one_time_token(
         jti=jti,
         exp=1300,
     )
@@ -141,7 +141,7 @@ async def test_consume_refresh_token_already_consumed(
     mock_time.return_value = 1000
     mock_set.return_value = None
 
-    result = await token_service.consume_refresh_token(
+    result = await token_service.consume_one_time_token(
         jti=jti,
         exp=1300,
     )
@@ -168,7 +168,7 @@ async def test_consume_expired_refresh_token(
 ):
     mock_time.return_value = 1000
 
-    result = await token_service.consume_refresh_token(
+    result = await token_service.consume_one_time_token(
         jti=str(uuid.uuid4()),
         exp=900,
     )
@@ -193,7 +193,7 @@ async def test_consume_refresh_token_within_leeway(
     mock_time.return_value = 1000
     mock_set.return_value = True
 
-    result = await token_service.consume_refresh_token(
+    result = await token_service.consume_one_time_token(
         jti=jti,
         exp=998,
     )

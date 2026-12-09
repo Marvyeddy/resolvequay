@@ -23,7 +23,12 @@ from server.core.security import (
     hash_password,
     verify_password,
 )
-from server.schemas.auth import LoginRequest, SignupRequest, UserResponse
+from server.schemas.auth import (
+    EmailVerificationRequest,
+    LoginRequest,
+    SignupRequest,
+    UserResponse,
+)
 from server.services.token_service import TokenService
 from server.services.user_service import UserService
 from server.tasks.email_tasks import send_verification_email
@@ -213,7 +218,7 @@ async def refresh_controller(
     if not user.is_active:
         raise AccountInactive()
 
-    consumed = await token_service.consume_refresh_token(
+    consumed = await token_service.consume_one_time_token(
         jti=payload["jti"],
         exp=payload["exp"],
     )
@@ -245,3 +250,43 @@ async def refresh_controller(
     )
 
     return UserResponse.model_validate(user)
+
+
+# ========= verify controller ==========
+async def verify_email_controller(
+    data: EmailVerificationRequest, session: AsyncSession
+) -> dict[str, str]:
+    try:
+        payload = decode_token(data.token, expected_type="email_verification")
+
+        user_id = UUID(payload["sub"])
+    except (jwt.InvalidTokenError, KeyError, ValueError) as exc:
+        logger.warning(
+            "Email verification token validation failed | reason=%s",
+            type(exc).__name__,
+        )
+        raise InvalidToken() from exc
+
+    user = await user_service.get_user_by_id(user_id, session)
+
+    if user is None:
+        InvalidToken()
+
+    consumed = await token_service.consume_one_time_token(
+        jti=payload["jti"],
+        exp=payload["exp"],
+    )
+
+    if not consumed:
+        raise InvalidToken()
+
+    if not user.is_verified:
+        user.is_verified = True
+        await session.commit()
+
+    logger.info(
+        "Email verified successfully | user_id=%s",
+        user.id,
+    )
+
+    return {"message": "Email verified successfully"}

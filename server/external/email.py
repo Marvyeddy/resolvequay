@@ -10,7 +10,7 @@ ENV_TEMPLATE = Path(__file__).resolve().parents[1] / "templates"
 
 mail = ConnectionConfig(
     MAIL_USERNAME=cfg.mail_username,
-    MAIL_PASSWORD=cfg.mail_password,
+    MAIL_PASSWORD=cfg.mail_password.get_secret_value(),
     MAIL_PORT=587,
     MAIL_SERVER=cfg.mail_server,
     MAIL_STARTTLS=True,

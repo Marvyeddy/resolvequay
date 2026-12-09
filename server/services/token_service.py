@@ -33,7 +33,7 @@ class TokenService:
     async def is_session_revoked(self, sid: str) -> bool:
         return bool(await redis_client.exists(f"{self.PREFIX}:session:{sid}"))
 
-    async def consume_refresh_token(self, exp: int, jti: str) -> bool:
+    async def consume_one_time_token(self, exp: int, jti: str) -> bool:
         ttl = ceil(exp + 5 - time())
 
         if ttl <= 0:
