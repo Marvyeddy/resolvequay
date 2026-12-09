@@ -36,6 +36,10 @@ class Settings(BaseSettings):
         ge=1,
         alias="ABSOLUTE_SESSION_EXPIRE_DAYS",
     )
+    mail_username: str = Field(..., alias="MAIL_USERNAME")
+    mail_password: SecretStr = Field(..., alias="MAIL_PASSWORD")
+    mail_server: str = Field(default="smtp.gmail.com", alias="MAIL_SERVER")
+    mail_from: str = Field(..., alias="MAIL_FROM")
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore"
