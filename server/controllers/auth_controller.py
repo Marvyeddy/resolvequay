@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from time import time
+from urllib.parse import urlencode
 from uuid import UUID, uuid4
 from server.core.config import config as cfg
 import jwt
@@ -18,6 +18,7 @@ from server.core.logger import get_app_logger
 from server.core.security import (
     DUMMY_PASSWORD_HASH,
     create_auth_tokens,
+    create_email_verification_token,
     decode_token,
     hash_password,
     verify_password,
@@ -25,6 +26,7 @@ from server.core.security import (
 from server.schemas.auth import LoginRequest, SignupRequest, UserResponse
 from server.services.token_service import TokenService
 from server.services.user_service import UserService
+from server.tasks.email_tasks import send_verification_email
 
 logger = get_app_logger(__name__)
 user_service = UserService()
@@ -57,6 +59,19 @@ async def signup_controller(data: SignupRequest, session: AsyncSession) -> UserR
             raise EmailAlreadyExists() from exc
 
         raise
+
+    verification_token = create_email_verification_token(user.id)
+
+    verification_url = (
+        f"{cfg.frontend_url.rstrip('/')}/verify-email?"
+        f"{urlencode({'token': verification_token})}"
+    )
+
+    send_verification_email.delay(
+        recipient=user.email,
+        full_name=user.full_name,
+        verification_url=verification_url,
+    )
 
     logger.info("User registered successfully | user_id=%s", user.id)
 
